@@ -10,7 +10,7 @@ import httpx
 
 from .broker_events import PARTITIONS, TOPIC, read_from_earliest
 from .stack import START_BOUND_SECONDS
-from .worker_database import rows, stored_groups
+from .worker_database import stored_groups
 
 REQUESTED = "gts.cf.core.events.event.v1~fabrikam.finance.reports.requested.v1~"
 READY = "gts.cf.core.events.event.v1~fabrikam.finance.reports.ready.v1~"
@@ -71,13 +71,13 @@ SECOND_TENANTS_REQUESTS = {
     "119": 3,
 }
 
-# Both pods write one SQLite file, so a locked database can make a pass try again. A result can
-# also wait for the other pod's lease until the next look for unpublished results, every 5 s.
+# A result can wait for the other pod's lease until the next look for unpublished results, every
+# 5 s.
 SPLIT_BOUND_SECONDS = 40
 
 
 async def test_two_worker_pods_split_each_tenants_requests_through_one_stored_group(
-    pod_platform, tmp_path
+    pod_platform,
 ):
     tenants = [pod_platform.unused_tenant(), pod_platform.unused_tenant()]
     requests_of = dict(
@@ -94,23 +94,19 @@ async def test_two_worker_pods_split_each_tenants_requests_through_one_stored_gr
         )
         for tenant in tenants
     }
-    database = tmp_path / "reports.db"
+    database = pod_platform.database("reports")
 
     async with httpx.AsyncClient(
         base_url=pod_platform.broker_url, timeout=10, trust_env=False
     ) as broker:
-        url = pod_platform.start_worker(
-            "worker-pod-0", database, tenants, {"REPLICA_ID": "worker-pod-0"}
-        )
+        url = pod_platform.start_worker("worker-pod-0", tenants, {"REPLICA_ID": "worker-pod-0"})
         pod_platform.wait_until_ready("worker-pod-0", url)
         alone = {tenant: await _members(broker, workers[tenant], 1) for tenant in tenants}
-        url = pod_platform.start_worker(
-            "worker-pod-1", database, tenants, {"REPLICA_ID": "worker-pod-1"}
-        )
+        url = pod_platform.start_worker("worker-pod-1", tenants, {"REPLICA_ID": "worker-pod-1"})
         pod_platform.wait_until_ready("worker-pod-1", url)
         members = {tenant: await _members(broker, workers[tenant], 2) for tenant in tenants}
 
-        groups = stored_groups(database)
+        groups = stored_groups(database, *tenants)
         assert groups.keys() == set(tenants)
         # Listed before the first read below: a reader's group is one of the tenant's too.
         for tenant in tenants:
@@ -231,7 +227,10 @@ async def test_two_worker_pods_split_each_tenants_requests_through_one_stored_gr
             ]
             assert ALREADY_PROCESSED not in pod_platform.log_messages(pod)
 
-        reports = rows(database, "SELECT * FROM reports ORDER BY report_id")
+        both = ", ".join(f"'{tenant}'" for tenant in tenants)
+        reports = database.rows(
+            f"SELECT * FROM reports WHERE tenant_id IN ({both}) ORDER BY report_id"
+        )
         assert reports == [
             {
                 "report_id": f"f6000000-0000-4000-8000-000000000{digits}",

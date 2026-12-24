@@ -35,7 +35,7 @@ TRACE_PARENT = f"00-{TRACE_ID}-00f067aa0ba902b7-01"
 
 
 async def test_a_feed_ends_at_its_lifetime_and_the_next_goes_on_after_its_last_frame(
-    pod_platform, tmp_path
+    pod_platform,
 ):
     tenant = str(uuid.uuid4())
     user_id = str(uuid.uuid4())
@@ -51,7 +51,6 @@ async def test_a_feed_ends_at_its_lifetime_and_the_next_goes_on_after_its_last_f
     }
     url = pod_platform.launch_api(
         "api-short-feeds",
-        tmp_path / "reports.db",
         env={"APP__GEARS__REPORTS__CONFIG__FEED_MAX_LIFETIME_SECS": str(LIFETIME_SECONDS)},
     )
     pod_platform.wait_until_ready("api-short-feeds", url)
@@ -126,11 +125,11 @@ async def test_a_feed_ends_at_its_lifetime_and_the_next_goes_on_after_its_last_f
     ]
 
 
-async def test_the_33rd_feed_is_refused_until_one_closes(pod_platform, tmp_path):
+async def test_the_33rd_feed_is_refused_until_one_closes(pod_platform):
     tenant = str(uuid.uuid4())
     user_id = str(uuid.uuid4())
     user = pod_platform.identity_provider.employee_token(user_id, tenant)
-    url = pod_platform.launch_api("api-full", tmp_path / "reports.db")
+    url = pod_platform.launch_api("api-full")
     pod_platform.wait_until_ready("api-full", url)
     at_capacity = {
         "type": "gts://gts.cf.core.errors.err.v1~cf.core.err.resource_exhausted.v1~",
@@ -214,7 +213,7 @@ async def test_the_33rd_feed_is_refused_until_one_closes(pod_platform, tmp_path)
         await _wait_until_no_group_is_left(broker, user, ALL_CLOSED_BOUND_SECONDS)
 
 
-async def test_each_of_32_feeds_costs_the_broker_at_most_ten_calls(pod_platform, tmp_path):
+async def test_each_of_32_feeds_costs_the_broker_at_most_ten_calls(pod_platform):
     tenant = str(uuid.uuid4())
     user = pod_platform.identity_provider.employee_token(str(uuid.uuid4()), tenant)
 
@@ -222,7 +221,7 @@ async def test_each_of_32_feeds_costs_the_broker_at_most_ten_calls(pod_platform,
         relay_to(pod_platform.broker_url) as relay,
         httpx.AsyncClient(base_url=pod_platform.broker_url, timeout=10, trust_env=False) as broker,
     ):
-        url = pod_platform.launch_api("api-relayed", tmp_path / "reports.db", relay.url)
+        url = pod_platform.launch_api("api-relayed", relay.url)
         # In a thread, since the relay runs on this loop.
         await asyncio.to_thread(pod_platform.wait_until_ready, "api-relayed", url)
 
